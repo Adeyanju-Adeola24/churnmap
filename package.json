@@ -1,0 +1,18 @@
+{
+  "name": "churnmap",
+  "version": "1.0.0",
+  "description": "Zero-dependency Node.js CLI that summarises a git repository's change hotspots from git log --numstat: per-file commit counts, added/deleted lines, top hotspots and author share.",
+  "type": "module",
+  "main": "src/analyze.js",
+  "bin": {
+    "churnmap": "bin/churnmap.js"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "demo": "node bin/churnmap.js --help"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT"
+}

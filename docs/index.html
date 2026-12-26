@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>churnmap — find a git repository's change hotspots</title>
+<meta name="description" content="Zero-dependency Node.js CLI that summarises a git repository's change hotspots from git log --numstat: per-file commits, added/deleted lines, top hotspots and author share.">
+<meta name="theme-color" content="#08090b">
+<style>
+:root {
+  --bg: #08090b;
+  --panel: #101319;
+  --panel-2: #141821;
+  --line: rgba(255,255,255,.09);
+  --line-2: rgba(255,255,255,.16);
+  --txt: #f2f5fa;
+  --mut: #98a2b3;
+  --mut-2: #6b7586;
+  --acc: #6aa9ff;
+  --acc-dim: rgba(106,169,255,.12);
+  --ok: #3ddc97;
+  --warn: #ffb454;
+  --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --body: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --display: 'Bricolage Grotesque', 'Inter', system-ui, sans-serif;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { color-scheme: dark; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--txt);
+  font-family: var(--body);
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(circle at 12% 0%, rgba(106,169,255,.10), transparent 42%);
+}
+.wrap { position: relative; width: 100%; max-width: 980px; margin: 0 auto; padding: 0 18px; }
+a { color: var(--acc); }
+.skip-link {
+  position: absolute; left: -9999px; top: 8px; z-index: 20;
+  background: var(--acc); color: #160700; font-weight: 600;
+  padding: 8px 14px; border-radius: 8px;
+}
+.skip-link:focus { left: 12px; }
+
+.top { padding: 56px 0 26px; border-bottom: 1px solid var(--line); }
+.kicker {
+  font-family: var(--mono); font-size: 11px; letter-spacing: .18em;
+  text-transform: uppercase; color: var(--acc); margin-bottom: 14px;
+}
+h1 {
+  font-family: var(--display); font-weight: 800;
+  font-size: clamp(40px, 8vw, 72px); line-height: .95;
+  letter-spacing: -.03em; margin: 0 0 14px;
+}
+.lede { color: var(--mut); font-size: clamp(15px, 2.2vw, 18px); max-width: 64ch; margin: 0; }
+.top-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
+.btn {
+  display: inline-flex; align-items: center; gap: 8px;
+  font-family: var(--mono); font-size: 12px; font-weight: 500;
+  border-radius: 10px; padding: 10px 15px; text-decoration: none;
+  border: 1px solid var(--line-2); color: var(--txt);
+  background: rgba(255,255,255,.03);
+  transition: border-color .15s, background .15s, color .15s;
+}
+.btn:hover { border-color: var(--acc); color: #cfe2ff; background: var(--acc-dim); }
+.btn.primary { background: var(--acc); border-color: var(--acc); color: #160700; font-weight: 700; }
+.btn.primary:hover { background: #8ab9ff; color: #160700; }
+.btn:focus-visible, a:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+
+main.wrap { padding-bottom: 48px; }
+.panel {
+  background: linear-gradient(180deg, var(--panel-2), var(--panel));
+  border: 1px solid var(--line); border-radius: 18px;
+  padding: 22px; margin-top: 18px;
+  box-shadow: 0 18px 40px rgba(0,0,0,.28);
+}
+h2 {
+  font-family: var(--display); font-weight: 700;
+  font-size: clamp(20px, 3vw, 26px); letter-spacing: -.01em;
+  margin: 0 0 4px; line-height: 1.15;
+}
+.sub { color: var(--mut); font-size: 13px; margin: 0 0 16px; }
+h3 {
+  font-family: var(--mono); font-size: 11px; letter-spacing: .12em;
+  text-transform: uppercase; color: var(--mut); margin: 0 0 8px; font-weight: 500;
+}
+
+pre {
+  margin: 0; padding: 14px 16px; overflow-x: auto; max-width: 100%;
+  background: #050608; border: 1px solid var(--line);
+  border-radius: 12px; font-family: var(--mono); font-size: 12.5px;
+  line-height: 1.65; color: #d7deea; -webkit-overflow-scrolling: touch;
+}
+code { font-family: var(--mono); }
+p code, li code, td code {
+  font-size: 12px; color: var(--txt); background: rgba(255,255,255,.06);
+  padding: 1px 5px; border-radius: 5px; overflow-wrap: anywhere;
+}
+.c-acc { color: var(--acc); }
+.c-ok { color: var(--ok); }
+.c-mut { color: var(--mut-2); }
+.c-warn { color: var(--warn); }
+
+.steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; margin-top: 16px; }
+.step {
+  background: rgba(255,255,255,.025); border: 1px solid var(--line);
+  border-radius: 12px; padding: 12px 13px;
+}
+.step .num { font-family: var(--mono); font-size: 11px; color: var(--acc); font-weight: 600; }
+.step strong { display: block; font-size: 13.5px; margin: 3px 0 3px; font-weight: 600; }
+.step span { color: var(--mut); font-size: 12px; line-height: 1.45; display: block; }
+
+.features { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+.feature {
+  background: rgba(255,255,255,.025); border: 1px solid var(--line);
+  border-radius: 12px; padding: 13px 14px;
+}
+.feature strong { display: block; font-size: 13.5px; margin-bottom: 3px; }
+.feature p { margin: 0; color: var(--mut); font-size: 12.5px; line-height: 1.5; }
+
+.table-scroll {
+  position: relative; max-width: 100%; overflow-x: auto;
+  border: 1px solid var(--line); border-radius: 12px;
+  -webkit-overflow-scrolling: touch;
+}
+table { width: 100%; min-width: 520px; border-collapse: collapse; font-size: 12.5px; }
+th {
+  text-align: left; font-family: var(--mono); font-size: 10px; font-weight: 500;
+  letter-spacing: .09em; text-transform: uppercase; color: var(--mut-2);
+  background: rgba(255,255,255,.025); padding: 9px 12px;
+  border-bottom: 1px solid var(--line); white-space: nowrap;
+}
+td {
+  padding: 9px 12px; border-bottom: 1px solid rgba(255,255,255,.05);
+  color: var(--txt); vertical-align: top;
+}
+tbody tr:last-child td { border-bottom: 0; }
+tbody tr:hover td { background: rgba(255,255,255,.025); }
+td:first-child { font-family: var(--mono); color: #a9cbff; white-space: nowrap; }
+td code { white-space: nowrap; }
+
+.two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+@media (max-width: 720px) { .two-col { grid-template-columns: 1fr; gap: 18px; } }
+
+ul.checks { list-style: none; padding: 0; margin: 0; display: grid; gap: 7px; }
+ul.checks li { display: flex; gap: 9px; font-size: 13px; color: var(--mut); line-height: 1.5; }
+ul.checks li::before { content: "✓"; color: var(--ok); font-family: var(--mono); flex: none; }
+ul.checks li strong { color: var(--txt); font-weight: 600; }
+
+.foot { margin-top: 26px; padding-top: 18px; border-top: 1px solid var(--line); }
+.foot p { margin: 0 0 4px; color: var(--mut-2); font-size: 12px; max-width: 70ch; }
+.foot a { color: var(--mut); text-decoration: none; border-bottom: 1px solid var(--line-2); }
+.foot a:hover { color: var(--acc); border-color: var(--acc); }
+
+@media (max-width: 640px) {
+  .top { padding: 36px 0 20px; }
+  .panel { padding: 16px; border-radius: 15px; }
+  .wrap { padding: 0 14px; }
+  pre { font-size: 11.5px; padding: 12px; }
+  table { min-width: 480px; font-size: 12px; }
+  th, td { padding: 8px 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; }
+}
+</style>
+</head>
+<body>
+<!-- Daily build: churnmap — Adeyanju Adeola — 2026-12-25 -->
+<a class="skip-link" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="wrap">
+    <div class="kicker">Daily build · 2026-12-25 · developer tool</div>
+    <h1>churnmap</h1>
+    <p class="lede">A zero-dependency Node.js CLI that reads <code>git log --numstat</code> and shows where a repository changes most: per-file commit counts, added and deleted lines, ranked hotspots, and each author's share.</p>
+    <div class="top-actions">
+      <a class="btn primary" href="https://github.com/Adeyanju-Adeola24/churnmap">View on GitHub</a>
+      <a class="btn" href="#usage">Usage</a>
+      <a class="btn" href="#sample">Sample output</a>
+    </div>
+  </div>
+</header>
+
+<main id="main" class="wrap">
+
+  <section class="panel" aria-labelledby="quick-heading">
+    <h2 id="quick-heading">Quick start</h2>
+    <p class="sub">Node.js 20 or newer and <code>git</code> on your PATH. No install, no dependencies.</p>
+<pre><code><span class="c-mut">$</span> git clone https://github.com/Adeyanju-Adeola24/churnmap.git
+<span class="c-mut">$</span> cd churnmap
+<span class="c-mut">$</span> node bin/churnmap.js ~/code/my-app
+
+<span class="c-mut"># or install the command globally</span>
+<span class="c-mut">$</span> npm install -g .
+<span class="c-mut">$</span> churnmap ~/code/my-app --top 15</code></pre>
+  </section>
+
+  <section class="panel" aria-labelledby="how-heading">
+    <h2 id="how-heading">How it works</h2>
+    <p class="sub">Read-only: it only runs <code>git log</code> and never touches the working tree.</p>
+    <div class="steps">
+      <div class="step"><span class="num">01</span><strong>Read the log</strong><span>Runs <code>git log --numstat -z</code> for the whole history (or just <code>--since</code>), skipping merge commits and commits with no file changes.</span></div>
+      <div class="step"><span class="num">02</span><strong>Tally files</strong><span>Adds up commits, added lines and deleted lines per file. Binary files count as a change but contribute zero line churn.</span></div>
+      <div class="step"><span class="num">03</span><strong>Rank hotspots</strong><span>Sorts files by churn (added + deleted), then commits, then path. Shows the top <code>--top</code> files (default 10) with their share of total churn.</span></div>
+      <div class="step"><span class="num">04</span><strong>Sum authors</strong><span>Groups authors by email (case-insensitive) and ranks them by commits, with share of commits and lines changed.</span></div>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="sample-heading" id="sample">
+    <h2 id="sample-heading">Sample output</h2>
+    <p class="sub">This repository's own history:</p>
+<pre><code>churnmap · ~/code/my-app
+48 commits · 112 files · +29,751 −976 · 30,727 lines changed · since 2026-12-01
+
+Change hotspots — ranked by lines changed (added + deleted)
+  #  File                                       Commits   Added  Deleted  Churn  Share
+  1  AGENT_BRIEF.md                                  24  +1,773     −768  2,541   8.3%
+  2  projects/2026-12-17-schemascope/script.js        1  +1,931       −0  1,931   6.3%
+  3  projects/2026-12-23-posbook/script.js            1  +1,358       −0  1,358   4.4%
+  4  projects/2026-12-13-apidocs/script.js            1  +1,237       −0  1,237   4.0%
+  5  projects/2026-12-09-spendscope/script.js         1  +1,122       −0  1,122   3.7%
+Showing top 5 of 112 files — raise --top to see more (0 = all).
+
+Authors — ranked by commits
+  #  Author                                                                  Commits   Share    Added  Deleted
+  1  Adeyanju Adeola &lt;168910717+Adeyanju-Adeola24@users.noreply.github.com&gt;       48  100.0%  +29,751     −976
+
+Source: git log --numstat · merges and empty commits skipped · renames counted as delete + add
+</code></pre>
+    <p class="sub" style="margin:14px 0 6px">JSON output (<code>--format json</code>) for scripts:</p>
+<pre><code>{
+  &quot;tool&quot;: &quot;churnmap&quot;,
+  &quot;version&quot;: &quot;1.0.0&quot;,
+  &quot;repo&quot;: &quot;~/code/my-app&quot;,
+  &quot;since&quot;: &quot;2026-12-01&quot;,
+  &quot;top&quot;: 3,
+  &quot;commits&quot;: 48,
+  &quot;files&quot;: 112,
+  &quot;totals&quot;: {
+    &quot;added&quot;: 29751,
+    &quot;deleted&quot;: 976,
+    &quot;churn&quot;: 30727
+  },
+  &quot;hotspots&quot;: [
+    {
+      &quot;rank&quot;: 1,
+      &quot;path&quot;: &quot;AGENT_BRIEF.md&quot;,
+      &quot;commits&quot;: 24,
+      &quot;added&quot;: 1773,
+      &quot;deleted&quot;: 768,
+      &quot;churn&quot;: 2541,
+      &quot;binary&quot;: 0,
+      &quot;share&quot;: 8.3,
+      &quot;commitShare&quot;: 50
+    },
+    {
+      &quot;rank&quot;: 2,
+      &quot;path&quot;: &quot;projects/2026-12-17-schemascope/script.js&quot;,
+      &quot;commits&quot;: 1,
+      &quot;added&quot;: 1931,
+      &quot;deleted&quot;: 0,
+      &quot;churn&quot;: 1931,
+      &quot;binary&quot;: 0,
+      &quot;share&quot;: 6.3,
+      &quot;commitShare&quot;: 2.1
+    }
+  ],
+  &quot;authors&quot;: [
+    {
+      &quot;name&quot;: &quot;Adeyanju Adeola&quot;,
+      &quot;email&quot;: &quot;you@example.com&quot;,
+      &quot;commits&quot;: 48,
+      &quot;share&quot;: 100,
+      &quot;added&quot;: 29751,
+      &quot;deleted&quot;: 976
+    }
+  ],
+  &quot;truncated&quot;: true
+}</code></pre>
+  </section>
+
+  <section class="panel" id="usage" aria-labelledby="usage-heading">
+    <h2 id="usage-heading">Usage &amp; options</h2>
+    <p class="sub"><code>churnmap [options] [repo]</code> — <code>repo</code> defaults to the current directory.</p>
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th scope="col">Option</th><th scope="col">Default</th><th scope="col">What it does</th></tr></thead>
+        <tbody>
+          <tr><td>--since &lt;date&gt;</td><td>all history</td><td>Only count commits since this date. Any git date works: <code>2.weeks</code>, <code>yesterday</code>, <code>2026-01-01</code>.</td></tr>
+          <tr><td>--top &lt;n&gt;</td><td>10</td><td>Show the top n hotspots. <code>0</code> means all files.</td></tr>
+          <tr><td>--format &lt;fmt&gt;</td><td>table</td><td><code>table</code> for humans or <code>json</code> for scripts.</td></tr>
+          <tr><td>--no-color</td><td>auto</td><td>Disable ANSI colour. Colour is only used on an interactive terminal.</td></tr>
+          <tr><td>--help, -h</td><td></td><td>Show help.</td></tr>
+          <tr><td>--version</td><td></td><td>Print the version.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <div class="two-col">
+    <section class="panel" aria-labelledby="exit-heading">
+      <h2 id="exit-heading">Exit codes</h2>
+      <p class="sub">Script-friendly status.</p>
+      <div class="table-scroll">
+        <table style="min-width:0">
+          <thead><tr><th scope="col">Code</th><th scope="col">Meaning</th></tr></thead>
+          <tbody>
+            <tr><td>0</td><td>Report printed, even when no commits matched</td></tr>
+            <tr><td>2</td><td>Usage, git or repository error</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="safe-heading">
+      <h2 id="safe-heading">What it counts</h2>
+      <p class="sub">Clear rules, so numbers are reproducible.</p>
+      <ul class="checks">
+        <li><span><strong>Read-only</strong> — only runs <code>git log</code>; never touches the working tree.</span></li>
+        <li><span><strong>Skips merges and empty commits</strong> — commits with no file changes do not inflate counts.</span></li>
+        <li><span><strong>Renames are a delete plus an add</strong> — that is how <code>--numstat</code> reports them.</span></li>
+        <li><span><strong>Binary files</strong> are counted as a change with zero line churn, and flagged per file.</span></li>
+        <li><span><strong>Authors by email</strong> — same email (any case) aggregates; the same name with different emails stays separate.</span></li>
+      </ul>
+    </section>
+  </div>
+
+  <section class="panel" aria-labelledby="examples-heading">
+    <h2 id="examples-heading">More examples</h2>
+    <p class="sub">Common ways to run it.</p>
+<pre><code><span class="c-mut"># hotspots across the whole repository</span>
+churnmap ~/code/my-app
+
+<span class="c-mut"># only the last two weeks, all files</span>
+churnmap . --since 2.weeks --top 0
+
+<span class="c-mut"># JSON for a dashboard or CI job</span>
+churnmap . --since 2026-01-01 --format json &gt; churn.json
+
+<span class="c-mut"># top 5, no colour</span>
+churnmap . --top 5 --no-color</code></pre>
+  </section>
+
+  <footer class="foot">
+    <p>churnmap is a zero-dependency Node.js CLI. Built as the daily build for 2026-12-25 by Adeyanju Adeola.</p>
+    <p><a href="https://github.com/Adeyanju-Adeola24/churnmap">github.com/Adeyanju-Adeola24/churnmap</a> · MIT Licence</p>
+  </footer>
+</main>
+</body>
+</html>
